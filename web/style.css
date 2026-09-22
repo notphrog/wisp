@@ -1,0 +1,266 @@
+:root {
+    --bg-light: #e6e6e8;
+    --card-white: #ffffff;
+    --text-black: #000000;
+    --accent-blue: #1c3bf0;
+    --border-dark: 2.5px solid #000000;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background-color: var(--bg-light);
+    color: var(--text-black);
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-weight: 700;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    text-transform: uppercase;
+    position: relative;
+    overflow: hidden;
+}
+
+/* Screen-Spanning Blue Background Watermark */
+.bg-watermark {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 46vw;
+    font-weight: 900;
+    color: var(--accent-blue);
+    opacity: 0.12;
+    letter-spacing: -0.05em;
+    pointer-events: none;
+    z-index: 0;
+    user-select: none;
+    line-height: 1;
+}
+
+.hazard-wrapper {
+    width: 100%;
+    max-width: 460px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    z-index: 1;
+}
+
+/* Header Elements */
+.telemetry-bar {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 24px;
+}
+
+.system-id {
+    font-size: 0.8rem;
+    letter-spacing: 2px;
+}
+
+.stripe-pattern {
+    width: 120px;
+    height: 10px;
+    background: repeating-linear-gradient(
+        -45deg,
+        var(--text-black),
+        var(--text-black) 4px,
+        transparent 4px,
+        transparent 8px
+    );
+}
+
+/* Diamond Window Structure */
+.diamond-container {
+    padding: 20px;
+    margin: 20px 0;
+}
+
+.diamond-frame {
+    width: 320px;
+    height: 320px;
+    background: var(--card-white);
+    border: var(--border-dark);
+    transform: rotate(45deg);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+    box-shadow: 0 0 0 6px var(--bg-light), 0 0 0 8px var(--text-black);
+}
+
+/* Upright 4-Pointed Blue Star (Scaled Up and Counter-Rotated -45deg) */
+.center-burst {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-45deg);
+    width: 240px;
+    height: 240px;
+    background: radial-gradient(circle, var(--accent-blue) 20%, transparent 70%);
+    clip-path: polygon(50% 0%, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0% 50%, 35% 35%);
+    z-index: 1;
+    opacity: 0.9;
+}
+
+/* Counter-rotate content to keep text upright */
+.diamond-inner {
+    transform: rotate(-45deg);
+    width: 260px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    z-index: 2;
+}
+
+.form-content {
+    width: 100%;
+    text-align: center;
+}
+
+.hazard-label {
+    display: block;
+    font-size: 0.75rem;
+    letter-spacing: 2px;
+    margin-bottom: 12px;
+    background: var(--text-black);
+    color: var(--card-white);
+    padding: 2px 6px;
+}
+
+#pin-input {
+    width: 100%;
+    background: transparent;
+    border: var(--border-dark);
+    font-family: inherit;
+    font-size: 2.2rem;
+    font-weight: 900;
+    text-align: center;
+    letter-spacing: 10px;
+    padding: 6px 0;
+    outline: none;
+    color: var(--text-black);
+}
+
+#pin-input:focus {
+    border-color: var(--accent-blue);
+    background: rgba(255, 255, 255, 0.9);
+}
+
+/* Action Buttons */
+.hazard-btn {
+    width: 100%;
+    margin-top: 14px;
+    background: var(--text-black);
+    color: var(--card-white);
+    border: none;
+    font-family: inherit;
+    font-size: 0.85rem;
+    letter-spacing: 1.5px;
+    padding: 10px;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.hazard-btn:hover {
+    background: var(--accent-blue);
+}
+
+.hazard-btn-alt {
+    width: 100%;
+    background: transparent;
+    border: var(--border-dark);
+    font-family: inherit;
+    font-size: 0.75rem;
+    padding: 8px;
+    margin-top: 10px;
+    cursor: pointer;
+}
+
+/* Footer & Slanted Blue Caution-Tape Striping */
+.telemetry-footer {
+    width: 100%;
+    margin-top: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+
+.hazard-stripes {
+    width: 100%;
+    height: 12px;
+    background: repeating-linear-gradient(
+        -45deg,
+        var(--accent-blue),
+        var(--accent-blue) 8px,
+        transparent 8px,
+        transparent 16px
+    );
+}
+
+.slogan-placeholder {
+    font-size: 0.75rem;
+    letter-spacing: 1.5px;
+    color: var(--text-black);
+    text-align: center;
+}
+
+/* Payload Formatting */
+.note-text {
+    font-family: monospace;
+    text-transform: none;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: #f0f0f2;
+    padding: 10px;
+    border: var(--border-dark);
+    font-size: 0.8rem;
+    text-align: left;
+    max-height: 120px;
+    overflow-y: auto;
+}
+
+.file-list {
+    list-style: none;
+    text-align: left;
+}
+
+.file-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px solid #000;
+    font-size: 0.75rem;
+}
+
+.download-link {
+    background: var(--accent-blue);
+    color: #fff;
+    text-decoration: none;
+    padding: 2px 6px;
+    font-size: 0.65rem;
+}
+
+.error-box {
+    background: #000;
+    color: var(--accent-blue);
+    padding: 6px;
+    margin-top: 10px;
+    font-size: 0.7rem;
+}
+
+.hidden { display: none !important; }

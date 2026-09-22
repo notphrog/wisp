@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WISP // NODE</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Massive Blue Background Watermark -->
+    <div class="bg-watermark">WISP</div>
+
+    <div class="hazard-wrapper">
+        
+        <!-- Header Telemetry -->
+        <header class="telemetry-bar">
+            <span class="system-id">ENTER FUTURE HEADER HERE!</span>
+            <div class="stripe-pattern"></div>
+        </header>
+
+        <!-- Central Diamond Frame -->
+        <main class="diamond-container">
+            <div class="diamond-frame">
+                <!-- Larger, Vertically Upright Blue 4-Pointed Star -->
+                <div class="center-burst"></div>
+
+                <div class="diamond-inner">
+                    <div class="form-content">
+                        <section id="pin-section">
+                            <label for="pin-input" class="hazard-label">ENTER KEY</label>
+                            <input 
+                                type="text" 
+                                id="pin-input" 
+                                maxlength="4" 
+                                pattern="[0-9]{4}" 
+                                placeholder="0000" 
+                                required 
+                                autofocus
+                                autocomplete="off"
+                            >
+                            <button type="submit" form="pin-form" id="fetch-btn" class="hazard-btn">
+                                ENTER ↵
+                            </button>
+                            <form id="pin-form" class="hidden"></form>
+                            <div id="error-msg" class="error-box hidden"></div>
+                        </section>
+
+                        <section id="content-section" class="hidden">
+                            <div id="content-card"></div>
+                            <button id="reset-btn" class="hazard-btn-alt">PURGE DATA</button>
+                        </section>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Footer Elements -->
+        <footer class="telemetry-footer">
+            <div class="hazard-stripes"></div>
+            <div class="slogan-placeholder">ENTER FUTURE SLOGAN HERE!</div>
+        </footer>
+
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[Unit]
+Description=Wisp Background Storage & Routing Daemon
+After=network.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/wisp
+ExecStart=/home/pi/wisp/build/wisp-daemon
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

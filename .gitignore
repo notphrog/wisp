@@ -1,0 +1,14 @@
+# CMake build output
+build/
+bin/
+lib/
+
+# Executables & Compiled binaries
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+
+# VS Code directory settings
+.vscode/
