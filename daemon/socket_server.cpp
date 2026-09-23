@@ -120,7 +120,12 @@ void SocketServer::handle_client(int client_socket) {
 
         if (recv_exact(client_socket, buffer.data(), header.payload_len)) {
             std::string note_text(buffer.begin(), buffer.end());
-            std::string assigned_pin = PinGenerator::generate_unique_pin(storage_mgr, ram_mgr);
+
+            std::string requested_pin(header.pin, header.pin + 4);
+            std::string assigned_pin = (requested_pin == "RAND")
+                ? PinGenerator::generate_unique_pin(storage_mgr, ram_mgr)
+                : requested_pin;
+
             ram_mgr.store_note(assigned_pin, note_text);
 
             send(client_socket, assigned_pin.c_str(), assigned_pin.length(), 0);
@@ -166,7 +171,10 @@ void SocketServer::handle_client(int client_socket) {
             return;
         }
 
-        std::string assigned_pin = PinGenerator::generate_unique_pin(storage_mgr, ram_mgr);
+        std::string requested_pin(header.pin, header.pin + 4);
+        std::string assigned_pin = (requested_pin == "RAND")
+            ? PinGenerator::generate_unique_pin(storage_mgr, ram_mgr)
+            : requested_pin;
         std::vector<char> chunk_buf(8192);
 
         // stream each file's raw bytes straight to disk, in manifest order

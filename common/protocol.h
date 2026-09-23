@@ -28,6 +28,20 @@ constexpr char PROTOCOL_MAGIC[4] = {'W', 'I', 'S', 'P'};
 constexpr uint16_t WISP_VERSION_1_0 = 0x0100;
 
 // ---------------------------------------------------------------------------
+// header.pin semantics for CMD_PUSH_FILE / CMD_PUSH_MSG:
+//   - "RAND" (literally those 4 characters) means "assign me a random,
+//     non-colliding PIN" - the daemon picks one and echoes it back.
+//   - any other 4-character value (e.g. "9999" for admin mode, or a
+//     user-chosen custom PIN) is used LITERALLY as the PIN - no collision
+//     check, since reserved/custom channels are meant to be requested and
+//     reused on purpose.
+// In both cases, after the payload is fully received, the daemon replies
+// on the same socket with the ACTUAL assigned PIN as a raw string (no
+// framing) - the client must read this and display it, never the PIN it
+// originally requested, since those can differ.
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
 // CMD_PUSH_FILE payload layout (everything below is sent AFTER the header;
 // header.payload_len == the total byte count of all of it, manifest included):
 //

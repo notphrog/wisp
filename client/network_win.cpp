@@ -31,7 +31,7 @@ void NetworkClient::cleanup_winsock() {
     }
 }
 
-bool NetworkClient::push_files(const std::string& host, uint16_t port, const std::string& pin, const std::vector<FileItem>& files) {
+bool NetworkClient::push_files(const std::string& host, uint16_t port, const std::string& requested_pin, const std::vector<FileItem>& files, std::string& out_assigned_pin) {
     if (!winsock_initialized) return false;
 
     SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -67,7 +67,7 @@ bool NetworkClient::push_files(const std::string& host, uint16_t port, const std
     std::copy(PROTOCOL_MAGIC, PROTOCOL_MAGIC + 4, header.magic);
     header.version = WISP_VERSION_1_0;
     header.command = CMD_PUSH_FILE;
-    std::copy(pin.begin(), pin.begin() + 4, header.pin);
+    std::copy(requested_pin.begin(), requested_pin.begin() + 4, header.pin);
     header.payload_len = manifest_size + total_file_bytes;
 
     send(sock, reinterpret_cast<const char*>(&header), sizeof(header), 0);
@@ -91,12 +91,23 @@ bool NetworkClient::push_files(const std::string& host, uint16_t port, const std
         }
     }
 
+    // the daemon replies with the PIN it actually assigned - this can differ
+    // from requested_pin (always does for "RAND"), so this is the only PIN
+    // that should ever be shown to the user
+    char reply_buf[64] = {0};
+    int reply_len = recv(sock, reply_buf, sizeof(reply_buf) - 1, 0);
+    if (reply_len > 0) {
+        out_assigned_pin.assign(reply_buf, reply_len);
+    } else {
+        std::cout << WispNetUI::PIN_CONFIRM_ERR << std::endl;
+    }
+
     closesocket(sock);
     std::cout << WispNetUI::TRANSFER_SUCCESS << std::endl;
     return true;
 }
 
-bool NetworkClient::push_message(const std::string& host, uint16_t port, const std::string& pin, const std::string& message) {
+bool NetworkClient::push_message(const std::string& host, uint16_t port, const std::string& requested_pin, const std::string& message, std::string& out_assigned_pin) {
     if (!winsock_initialized) return false;
 
     SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -120,11 +131,19 @@ bool NetworkClient::push_message(const std::string& host, uint16_t port, const s
     std::copy(PROTOCOL_MAGIC, PROTOCOL_MAGIC + 4, header.magic);
     header.version = WISP_VERSION_1_0;
     header.command = CMD_PUSH_MSG;
-    std::copy(pin.begin(), pin.begin() + 4, header.pin);
+    std::copy(requested_pin.begin(), requested_pin.begin() + 4, header.pin);
     header.payload_len = message.size();
 
     send(sock, reinterpret_cast<const char*>(&header), sizeof(header), 0);
     send(sock, message.c_str(), static_cast<int>(message.size()), 0);
+
+    char reply_buf[64] = {0};
+    int reply_len = recv(sock, reply_buf, sizeof(reply_buf) - 1, 0);
+    if (reply_len > 0) {
+        out_assigned_pin.assign(reply_buf, reply_len);
+    } else {
+        std::cout << WispNetUI::PIN_CONFIRM_ERR << std::endl;
+    }
 
     closesocket(sock);
     std::cout << WispNetUI::TRANSFER_SUCCESS << std::endl;

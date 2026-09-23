@@ -27,13 +27,6 @@ namespace WispAppUI {
 constexpr const char* ADMIN_SECRET_PASSPHRASE = "wisp-admin-auth";
 constexpr uint16_t WISP_DAEMON_PORT = 8080;
 
-std::string generate_random_pin() {
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dis(1000, 9998);
-    return std::to_string(dis(gen));
-}
-
 std::string prompt_for_daemon_host() {
     std::string host;
     while (host.empty()) {
@@ -96,11 +89,17 @@ int main() {
 
             if (!valid_selection || selected_files.empty()) continue;
 
-            std::string pin = is_admin_mode ? "9999" : generate_random_pin();
-            std::string url = "http://wisp.local/" + pin;
+            std::string requested_pin = is_admin_mode ? "9999" : "RAND";
+            std::string assigned_pin;
 
-            WispQR::render_terminal_box(pin, url);
-            net_client.push_files(daemon_host, WISP_DAEMON_PORT, pin, selected_files);
+            bool ok = net_client.push_files(daemon_host, WISP_DAEMON_PORT, requested_pin, selected_files, assigned_pin);
+            if (!ok || assigned_pin.empty()) {
+                std::cout << "[wisp] push failed - no PIN confirmed by daemon." << std::endl;
+                continue;
+            }
+
+            std::string url = "http://wisp.local/" + assigned_pin;
+            WispQR::render_terminal_box(assigned_pin, url);
         }
         else if (choice == "2") {
             std::cout << WispAppUI::ENTER_MSG;
@@ -112,11 +111,17 @@ int main() {
                 continue;
             }
 
-            std::string pin = is_admin_mode ? "9999" : generate_random_pin();
-            std::string url = "http://wisp.local/" + pin;
+            std::string requested_pin = is_admin_mode ? "9999" : "RAND";
+            std::string assigned_pin;
 
-            WispQR::render_terminal_box(pin, url);
-            net_client.push_message(daemon_host, WISP_DAEMON_PORT, pin, msg);
+            bool ok = net_client.push_message(daemon_host, WISP_DAEMON_PORT, requested_pin, msg, assigned_pin);
+            if (!ok || assigned_pin.empty()) {
+                std::cout << "[wisp] push failed - no PIN confirmed by daemon." << std::endl;
+                continue;
+            }
+
+            std::string url = "http://wisp.local/" + assigned_pin;
+            WispQR::render_terminal_box(assigned_pin, url);
         }
         else if (choice == "0") {
             if (is_admin_mode) {
