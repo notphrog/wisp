@@ -51,9 +51,16 @@ bool NetworkClient::push_files(const std::string& host, uint16_t port, const std
         return false;
     }
 
-    uint64_t total_payload_size = 0;
+    // manifest = file_count + (name_len, name, size) per file - see protocol.h
+    uint32_t file_count = static_cast<uint32_t>(files.size());
+    uint64_t manifest_size = sizeof(file_count);
     for (const auto& file : files) {
-        total_payload_size += file.size_bytes;
+        manifest_size += sizeof(uint32_t) + file.name.size() + sizeof(uint64_t);
+    }
+
+    uint64_t total_file_bytes = 0;
+    for (const auto& file : files) {
+        total_file_bytes += file.size_bytes;
     }
 
     NetworkPacketHeader header{};
@@ -61,10 +68,21 @@ bool NetworkClient::push_files(const std::string& host, uint16_t port, const std
     header.version = WISP_VERSION_1_0;
     header.command = CMD_PUSH_FILE;
     std::copy(pin.begin(), pin.begin() + 4, header.pin);
-    header.payload_len = total_payload_size;
+    header.payload_len = manifest_size + total_file_bytes;
 
     send(sock, reinterpret_cast<const char*>(&header), sizeof(header), 0);
 
+    // send the manifest
+    send(sock, reinterpret_cast<const char*>(&file_count), sizeof(file_count), 0);
+    for (const auto& file : files) {
+        uint32_t name_len = static_cast<uint32_t>(file.name.size());
+        send(sock, reinterpret_cast<const char*>(&name_len), sizeof(name_len), 0);
+        send(sock, file.name.data(), static_cast<int>(name_len), 0);
+        uint64_t size64 = file.size_bytes;
+        send(sock, reinterpret_cast<const char*>(&size64), sizeof(size64), 0);
+    }
+
+    // then stream each file's raw bytes, back to back, in manifest order
     char buffer[8192];
     for (const auto& file : files) {
         std::ifstream input_file(file.full_path, std::ios::binary);

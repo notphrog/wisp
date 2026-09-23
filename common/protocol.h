@@ -10,7 +10,7 @@ struct NetworkPacketHeader {
     uint16_t version;        // v1.0 = 0x0100
     uint8_t  command;        // command code enum
     char     pin[4];         // 4-character PIN array
-    uint64_t payload_len;    // payload size in bytes
+    uint64_t payload_len;    // total payload size in bytes (manifest + data, for CMD_PUSH_FILE)
 };
 
 #pragma pack(pop)
@@ -26,5 +26,23 @@ enum CommandCode : uint8_t {
 
 constexpr char PROTOCOL_MAGIC[4] = {'W', 'I', 'S', 'P'};
 constexpr uint16_t WISP_VERSION_1_0 = 0x0100;
+
+// ---------------------------------------------------------------------------
+// CMD_PUSH_FILE payload layout (everything below is sent AFTER the header;
+// header.payload_len == the total byte count of all of it, manifest included):
+//
+//   uint32_t file_count
+//   repeated file_count times:
+//       uint32_t name_len
+//       char     name[name_len]      // NOT null-terminated
+//       uint64_t file_size
+//   ... immediately followed by the raw bytes of file[0], then file[1], ...
+//       (each file's byte count == its file_size from the manifest above)
+//
+// This lets one TCP push carry any number of files while preserving their
+// original names. All integers are sent in host byte order - fine for now
+// since this is LAN-only between known architectures; revisit with
+// htons/ntohs-style conversion if that ever changes.
+// ---------------------------------------------------------------------------
 
 #endif // WISP_PROTOCOL_H

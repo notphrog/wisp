@@ -1,10 +1,13 @@
 #include "http_server.h"
-#include "pin_generator.h"
 
 #include <iostream>
 #include <sstream>
+#include <fstream>
 #include <cstring>
+#include <cstdio>
 #include <vector>
+#include <algorithm>
+#include <cctype>
 
 #if defined(_WIN32) || defined(_WIN64)
     #include <winsock2.h>
@@ -17,8 +20,68 @@
     #define close_socket_fd close
 #endif
 
-HttpServer::HttpServer(int port, StorageManager& storage, RamBuffer& ram)
-    : server_port(port), storage_mgr(storage), ram_mgr(ram) {}
+namespace {
+    std::string json_escape(const std::string& in) {
+        std::string out;
+        out.reserve(in.size());
+        for (char c : in) {
+            switch (c) {
+                case '"':  out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:
+                    if (static_cast<unsigned char>(c) < 0x20) {
+                        char buf[8];
+                        std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned char>(c));
+                        out += buf;
+                    } else {
+                        out += c;
+                    }
+            }
+        }
+        return out;
+    }
+
+    std::string url_decode(const std::string& in) {
+        std::string out;
+        out.reserve(in.size());
+        for (size_t i = 0; i < in.size(); ++i) {
+            if (in[i] == '%' && i + 2 < in.size()) {
+                int value = std::stoi(in.substr(i + 1, 2), nullptr, 16);
+                out += static_cast<char>(value);
+                i += 2;
+            } else if (in[i] == '+') {
+                out += ' ';
+            } else {
+                out += in[i];
+            }
+        }
+        return out;
+    }
+
+    std::string content_type_for_path(const std::string& path) {
+        if (path.size() >= 5 && path.compare(path.size() - 5, 5, ".html") == 0) return "text/html";
+        if (path.size() >= 3 && path.compare(path.size() - 3, 3, ".js") == 0) return "application/javascript";
+        if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".css") == 0) return "text/css";
+        return "application/octet-stream";
+    }
+
+    // splits "/api/download/1234/2" into {"api","download","1234","2"}
+    std::vector<std::string> split_path(const std::string& path) {
+        std::vector<std::string> parts;
+        std::stringstream ss(path);
+        std::string part;
+        while (std::getline(ss, part, '/')) {
+            if (!part.empty()) parts.push_back(part);
+        }
+        return parts;
+    }
+}
+
+HttpServer::HttpServer(int port, StorageManager& storage, RamBuffer& ram, std::string web_root_dir)
+    : server_port(port), storage_mgr(storage), ram_mgr(ram), web_root(std::move(web_root_dir)) {}
 
 HttpServer::~HttpServer() {
     stop();
@@ -74,13 +137,13 @@ void HttpServer::listen_loop() {
         sockaddr_in client_addr{};
         socklen_t addr_len = sizeof(client_addr);
         int client_fd = accept(server_fd, (struct sockaddr*)&client_addr, &addr_len);
-        
+
         if (client_fd < 0) {
             if (!is_running) break;
             continue;
         }
 
-        std::vector<char> buffer(2048);
+        std::vector<char> buffer(4096);
         ssize_t bytes_read = recv(client_fd, buffer.data(), buffer.size() - 1, 0);
         if (bytes_read > 0) {
             buffer[bytes_read] = '\0';
@@ -90,6 +153,73 @@ void HttpServer::listen_loop() {
         close_socket_fd(client_fd);
 #endif
     }
+}
+
+bool HttpServer::serve_static_asset(int client_socket, const std::string& path) {
+    std::string relative = (path == "/" || path.empty()) ? "index.html" : path.substr(1);
+
+    // only ever serve these three known files - no arbitrary path traversal
+    if (relative != "index.html" && relative != "app.js" && relative != "style.css") {
+        return false;
+    }
+
+    std::string full_path = web_root + "/" + relative;
+    std::ifstream file(full_path, std::ios::binary);
+    if (!file.is_open()) {
+        return false;
+    }
+
+    std::ostringstream contents;
+    contents << file.rdbuf();
+    send_response(client_socket, 200, content_type_for_path(relative), contents.str());
+    return true;
+}
+
+void HttpServer::handle_api_share(int client_socket, const std::string& pin) {
+    // check RAM buffer for quick notes first
+    auto note = ram_mgr.fetch_note(pin);
+    if (note.has_value()) {
+        std::string body = "{\"type\":\"text\",\"content\":\"" + json_escape(note.value()) + "\"}";
+        send_response(client_socket, 200, "application/json", body);
+        return;
+    }
+
+    // then check disk storage for file payloads
+    SharePayload payload;
+    if (storage_mgr.get_payload_info(pin, payload)) {
+        std::ostringstream body;
+        body << "{\"type\":\"files\",\"files\":[";
+        for (size_t i = 0; i < payload.files.size(); ++i) {
+            const auto& f = payload.files[i];
+            if (i > 0) body << ",";
+            body << "{\"id\":" << f.id
+                 << ",\"name\":\"" << json_escape(f.filename) << "\""
+                 << ",\"size\":" << f.size_bytes << "}";
+        }
+        body << "]}";
+        send_response(client_socket, 200, "application/json", body.str());
+        return;
+    }
+
+    send_response(client_socket, 404, "application/json", "{\"error\":\"PIN not found or share has expired.\"}");
+}
+
+void HttpServer::handle_api_download(int client_socket, const std::string& pin, const std::string& file_id_str) {
+    int file_id;
+    try {
+        file_id = std::stoi(file_id_str);
+    } catch (...) {
+        send_response(client_socket, 400, "text/plain", "Bad file id");
+        return;
+    }
+
+    StoredFileMeta meta;
+    if (!storage_mgr.get_file_by_id(pin, file_id, meta)) {
+        send_response(client_socket, 404, "text/plain", "File not found or share has expired.");
+        return;
+    }
+
+    send_file_response(client_socket, meta.filesystem_path, "application/octet-stream", true, meta.filename);
 }
 
 void HttpServer::handle_http_request(int client_socket, const std::string& raw_request) {
@@ -102,46 +232,35 @@ void HttpServer::handle_http_request(int client_socket, const std::string& raw_r
         return;
     }
 
-    // strip leading slash from URL path
-    std::string pin = (path.length() > 1) ? path.substr(1) : "";
+    size_t query_pos = path.find('?');
+    if (query_pos != std::string::npos) path = path.substr(0, query_pos);
 
-    if (pin.empty()) {
-        send_response(client_socket, 200, "text/html", "<h1>Wisp Local Drop</h1><p>Enter a 4-digit PIN in the URL.</p>");
+    auto parts = split_path(path);
+
+    // GET /api/share/:pin
+    if (parts.size() == 3 && parts[0] == "api" && parts[1] == "share") {
+        handle_api_share(client_socket, url_decode(parts[2]));
         return;
     }
 
-    // route functional channels
-    if (PinGenerator::is_community_board(pin)) {
-        send_response(client_socket, 200, "text/plain", "[Community Board 0000]\nWelcome to the public board!");
+    // GET /api/download/:pin/:id
+    if (parts.size() == 4 && parts[0] == "api" && parts[1] == "download") {
+        handle_api_download(client_socket, url_decode(parts[2]), parts[3]);
         return;
     }
 
-    if (PinGenerator::is_announcement_channel(pin)) {
-        send_response(client_socket, 200, "text/plain", "[Announcements 9999]\nNo active system announcements.");
+    // known static assets: /, /app.js, /style.css
+    if (serve_static_asset(client_socket, path)) {
         return;
     }
 
-    // check RAM buffer for quick notes
-    auto note = ram_mgr.fetch_note(pin);
-    if (note.has_value()) {
-        send_response(client_socket, 200, "text/plain", note.value());
+    // anything else (e.g. /1234) falls back to index.html - app.js reads the
+    // PIN straight out of the URL path itself and calls the API from there
+    if (serve_static_asset(client_socket, "/")) {
         return;
     }
 
-    // check disk storage for file payloads
-    SharePayload payload;
-    if (storage_mgr.get_payload_info(pin, payload)) {
-        std::string html = "<h1>Wisp Share [" + pin + "]</h1><ul>";
-        for (const auto& file : payload.files) {
-            html += "<li>" + file.filename + " (" + std::to_string(file.size_bytes) + " bytes)</li>";
-        }
-        html += "</ul>";
-        send_response(client_socket, 200, "text/html", html);
-        return;
-    }
-
-    // PIN missing or expired
-    send_response(client_socket, 404, "text/plain", "PIN not found or share has expired.");
+    send_response(client_socket, 404, "text/plain", "Not found.");
 }
 
 void HttpServer::send_response(int client_socket, int status_code, const std::string& content_type, const std::string& body) {
@@ -155,5 +274,36 @@ void HttpServer::send_response(int client_socket, int status_code, const std::st
 
     std::string resp_str = response.str();
     send(client_socket, resp_str.c_str(), resp_str.length(), 0);
+#endif
+}
+
+void HttpServer::send_file_response(int client_socket, const std::string& filesystem_path, const std::string& content_type, bool as_attachment, const std::string& download_name) {
+#ifndef _WIN32
+    std::ifstream file(filesystem_path, std::ios::binary);
+    if (!file.is_open()) {
+        send_response(client_socket, 404, "text/plain", "File not found.");
+        return;
+    }
+
+    file.seekg(0, std::ios::end);
+    std::streamsize size = file.tellg();
+    file.seekg(0, std::ios::beg);
+
+    std::ostringstream header;
+    header << "HTTP/1.1 200 OK\r\n"
+           << "Content-Type: " << content_type << "\r\n"
+           << "Content-Length: " << size << "\r\n";
+    if (as_attachment) {
+        header << "Content-Disposition: attachment; filename=\"" << download_name << "\"\r\n";
+    }
+    header << "Connection: close\r\n\r\n";
+
+    std::string header_str = header.str();
+    send(client_socket, header_str.c_str(), header_str.length(), 0);
+
+    std::vector<char> buffer(8192);
+    while (file.read(buffer.data(), buffer.size()) || file.gcount() > 0) {
+        send(client_socket, buffer.data(), static_cast<int>(file.gcount()), 0);
+    }
 #endif
 }

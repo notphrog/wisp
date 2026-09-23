@@ -18,6 +18,20 @@
     #define close_socket_fd close
 #endif
 
+namespace {
+    // reads exactly `length` bytes into buffer, or returns false on
+    // disconnect/error partway through
+    bool recv_exact(int sock, char* buffer, size_t length) {
+        size_t total_received = 0;
+        while (total_received < length) {
+            ssize_t chunk = recv(sock, buffer + total_received, length - total_received, 0);
+            if (chunk <= 0) return false;
+            total_received += static_cast<size_t>(chunk);
+        }
+        return true;
+    }
+}
+
 SocketServer::SocketServer(int port, StorageManager& storage, RamBuffer& ram)
     : server_port(port), storage_mgr(storage), ram_mgr(ram) {}
 
@@ -75,7 +89,7 @@ void SocketServer::listen_loop() {
         sockaddr_in client_addr{};
         socklen_t addr_len = sizeof(client_addr);
         int client_fd = accept(server_fd, (struct sockaddr*)&client_addr, &addr_len);
-        
+
         if (client_fd < 0) {
             if (!is_running) break;
             continue;
@@ -89,9 +103,7 @@ void SocketServer::listen_loop() {
 void SocketServer::handle_client(int client_socket) {
 #ifndef _WIN32
     NetworkPacketHeader header{};
-    ssize_t bytes_read = recv(client_socket, &header, sizeof(NetworkPacketHeader), 0);
-
-    if (bytes_read != sizeof(NetworkPacketHeader)) {
+    if (!recv_exact(client_socket, reinterpret_cast<char*>(&header), sizeof(NetworkPacketHeader))) {
         close_socket_fd(client_socket);
         return;
     }
@@ -105,15 +117,8 @@ void SocketServer::handle_client(int client_socket) {
     // handle text note payload
     if (header.command == CMD_PUSH_MSG) {
         std::vector<char> buffer(header.payload_len);
-        ssize_t total_received = 0;
 
-        while (total_received < static_cast<ssize_t>(header.payload_len)) {
-            ssize_t chunk = recv(client_socket, buffer.data() + total_received, header.payload_len - total_received, 0);
-            if (chunk <= 0) break;
-            total_received += chunk;
-        }
-
-        if (total_received == static_cast<ssize_t>(header.payload_len)) {
+        if (recv_exact(client_socket, buffer.data(), header.payload_len)) {
             std::string note_text(buffer.begin(), buffer.end());
             std::string assigned_pin = PinGenerator::generate_unique_pin(storage_mgr, ram_mgr);
             ram_mgr.store_note(assigned_pin, note_text);
@@ -121,19 +126,60 @@ void SocketServer::handle_client(int client_socket) {
             send(client_socket, assigned_pin.c_str(), assigned_pin.length(), 0);
         }
     }
-    // handle binary file payload stream
+    // handle one-or-more-file payload stream, preceded by a manifest
     else if (header.command == CMD_PUSH_FILE) {
+        uint32_t file_count = 0;
+        if (!recv_exact(client_socket, reinterpret_cast<char*>(&file_count), sizeof(file_count))) {
+            close_socket_fd(client_socket);
+            return;
+        }
+
+        struct PendingFile { std::string name; uint64_t size; };
+        std::vector<PendingFile> pending_files;
+        pending_files.reserve(file_count);
+
+        bool manifest_ok = true;
+        for (uint32_t i = 0; i < file_count && manifest_ok; ++i) {
+            uint32_t name_len = 0;
+            if (!recv_exact(client_socket, reinterpret_cast<char*>(&name_len), sizeof(name_len))) {
+                manifest_ok = false;
+                break;
+            }
+
+            std::string name(name_len, '\0');
+            if (name_len > 0 && !recv_exact(client_socket, name.data(), name_len)) {
+                manifest_ok = false;
+                break;
+            }
+
+            uint64_t file_size = 0;
+            if (!recv_exact(client_socket, reinterpret_cast<char*>(&file_size), sizeof(file_size))) {
+                manifest_ok = false;
+                break;
+            }
+
+            pending_files.push_back({name, file_size});
+        }
+
+        if (!manifest_ok) {
+            close_socket_fd(client_socket);
+            return;
+        }
+
         std::string assigned_pin = PinGenerator::generate_unique_pin(storage_mgr, ram_mgr);
-        std::vector<char> chunk_buf(4096);
-        uint64_t remaining_bytes = header.payload_len;
+        std::vector<char> chunk_buf(8192);
 
-        while (remaining_bytes > 0) {
-            size_t to_read = std::min(remaining_bytes, static_cast<uint64_t>(chunk_buf.size()));
-            ssize_t chunk = recv(client_socket, chunk_buf.data(), to_read, 0);
-            if (chunk <= 0) break;
+        // stream each file's raw bytes straight to disk, in manifest order
+        for (const auto& pf : pending_files) {
+            uint64_t remaining_bytes = pf.size;
+            while (remaining_bytes > 0) {
+                size_t to_read = std::min(remaining_bytes, static_cast<uint64_t>(chunk_buf.size()));
+                ssize_t chunk = recv(client_socket, chunk_buf.data(), to_read, 0);
+                if (chunk <= 0) break;
 
-            storage_mgr.save_file_payload(assigned_pin, "incoming_payload.bin", chunk_buf.data(), chunk);
-            remaining_bytes -= chunk;
+                storage_mgr.save_file_payload(assigned_pin, pf.name, chunk_buf.data(), static_cast<size_t>(chunk));
+                remaining_bytes -= static_cast<uint64_t>(chunk);
+            }
         }
 
         send(client_socket, assigned_pin.c_str(), assigned_pin.length(), 0);
