@@ -13,6 +13,7 @@ namespace WispAppUI {
         "             W I S P  v1.0              \n"
         "      zero-knowledge local drop         \n"
         "========================================";
+    const std::string HOST_PROMPT = "enter wisp-daemon IP address (e.g. 192.168.1.146): ";
     const std::string MENU_PROMPT = 
         "\n[1] share a folder or file\n"
         "[2] send quick text note\n"
@@ -24,6 +25,7 @@ namespace WispAppUI {
 }
 
 constexpr const char* ADMIN_SECRET_PASSPHRASE = "wisp-admin-auth";
+constexpr uint16_t WISP_DAEMON_PORT = 8080;
 
 std::string generate_random_pin() {
     std::random_device rd;
@@ -32,8 +34,29 @@ std::string generate_random_pin() {
     return std::to_string(dis(gen));
 }
 
+std::string prompt_for_daemon_host() {
+    std::string host;
+    while (host.empty()) {
+        std::cout << WispAppUI::HOST_PROMPT;
+        std::getline(std::cin, host);
+
+        host.erase(0, host.find_first_not_of(" \t\r\n"));
+        host.erase(host.find_last_not_of(" \t\r\n") + 1);
+
+        if (host.empty()) {
+            std::cout << "[wisp] IP address cannot be empty." << std::endl;
+        }
+    }
+    return host;
+}
+
 int main() {
     std::cout << WispAppUI::BANNER << std::endl;
+
+    // ask once at startup - every device running wisp-cli points at the same
+    // always-on daemon on the Pi, so there's nothing to hardcode per-machine
+    std::string daemon_host = prompt_for_daemon_host();
+    std::cout << "[wisp] using wisp-daemon at " << daemon_host << ":" << WISP_DAEMON_PORT << std::endl;
 
     DirectoryScanner scanner;
     NetworkClient net_client;
@@ -77,7 +100,7 @@ int main() {
             std::string url = "http://wisp.local/" + pin;
 
             WispQR::render_terminal_box(pin, url);
-            net_client.push_files("127.0.0.1", 8080, pin, selected_files);
+            net_client.push_files(daemon_host, WISP_DAEMON_PORT, pin, selected_files);
         }
         else if (choice == "2") {
             std::cout << WispAppUI::ENTER_MSG;
@@ -93,7 +116,7 @@ int main() {
             std::string url = "http://wisp.local/" + pin;
 
             WispQR::render_terminal_box(pin, url);
-            net_client.push_message("127.0.0.1", 8080, pin, msg);
+            net_client.push_message(daemon_host, WISP_DAEMON_PORT, pin, msg);
         }
         else if (choice == "0") {
             if (is_admin_mode) {

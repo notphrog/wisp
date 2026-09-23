@@ -26,8 +26,10 @@ int main() {
 
     std::cout << "Starting Wisp Daemon..." << std::endl;
 
-    // initialize storage managers
-    StorageManager storage("/home/admin/wisp_data");
+    // initialize storage managers - "wisp_data" is relative to the process's
+    // working directory, which matches WorkingDirectory=/home/wisp/wisp in
+    // systemd/wisp-relay.service, so this lands at /home/wisp/wisp/wisp_data
+    StorageManager storage("wisp_data");
     RamBuffer ram;
 
     // start tcp socket ingestion server on port 8080 (for wisp-cli)
@@ -41,7 +43,8 @@ int main() {
     }
     std::cout << "[wisp-daemon] TCP socket server listening on port 8080" << std::endl;
 
-    // start web server on port 80 (for wisp.local web browser access)
+    // start web server on port 80 (for wisp.local web browser access) -
+    // web_root defaults to "web", also relative to the working directory
     HttpServer http_server(80, storage, ram);
     if (!http_server.start()) {
         std::cerr << "[error] failed to start HTTP server on port 80" << std::endl;
