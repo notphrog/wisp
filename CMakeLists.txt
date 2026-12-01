@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # ExecStart=/home/pi/wisp/build/wisp-daemon in systemd/wisp-relay.service
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-# wisp-daemon is POSIX-only (all its actual socket logic is #ifndef _WIN32)
+# wisp-daemon is POSIX-only (all its actual socket logic is in #ifndef _WIN32)
 # and only ever runs on the Pi, so don't even try to build it on Windows -
 # doing so previously failed at link time (WSAStartup undefined, since the
 # #pragma comment(lib, "ws2_32.lib") in daemon/main.cpp is MSVC-only and
