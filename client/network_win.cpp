@@ -31,6 +31,7 @@ void NetworkClient::cleanup_winsock() {
     }
 }
 
+// give the files to the client
 bool NetworkClient::push_files(const std::string& host, uint16_t port, const std::string& requested_pin, const std::vector<FileItem>& files, std::string& out_assigned_pin) {
     if (!winsock_initialized) return false;
 
@@ -51,7 +52,7 @@ bool NetworkClient::push_files(const std::string& host, uint16_t port, const std
         return false;
     }
 
-    // manifest = file_count + (name_len, name, size) per file - see protocol.h
+    // ! manifest = file_count + (name_len, name, size) per file - see protocol.h
     uint32_t file_count = static_cast<uint32_t>(files.size());
     uint64_t manifest_size = sizeof(file_count);
     for (const auto& file : files) {
@@ -82,7 +83,7 @@ bool NetworkClient::push_files(const std::string& host, uint16_t port, const std
         send(sock, reinterpret_cast<const char*>(&size64), sizeof(size64), 0);
     }
 
-    // then stream each file's raw bytes, back to back, in manifest order
+    // then stream each file's raw bytes, back to back, IN ORDER OF MANIFEST
     char buffer[8192];
     for (const auto& file : files) {
         std::ifstream input_file(file.full_path, std::ios::binary);
@@ -145,6 +146,7 @@ bool NetworkClient::push_message(const std::string& host, uint16_t port, const s
         std::cout << WispNetUI::PIN_CONFIRM_ERR << std::endl;
     }
 
+    // close and cleanup
     closesocket(sock);
     std::cout << WispNetUI::TRANSFER_SUCCESS << std::endl;
     return true;
