@@ -131,7 +131,7 @@ void SocketServer::handle_client(int client_socket) {
             send(client_socket, assigned_pin.c_str(), assigned_pin.length(), 0);
         }
     }
-    // handle one-or-more-file payload stream, preceded by a manifest
+    // handle one-or-more-file payload stream +  preceded by a manifest
     else if (header.command == CMD_PUSH_FILE) {
         uint32_t file_count = 0;
         if (!recv_exact(client_socket, reinterpret_cast<char*>(&file_count), sizeof(file_count))) {
